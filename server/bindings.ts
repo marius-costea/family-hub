@@ -20,10 +20,11 @@ export interface Binding {
   /** Size in its device widget's grid: null = automatic, s = one cell, w = wide, l = large. */
   size: BindingSize | null;
   sort_order: number;
+  hidden: boolean;
 }
 export const BINDING_SIZES = ['s', 'w', 'l'] as const;
 export type BindingSize = (typeof BINDING_SIZES)[number];
-const COLS = 'id, page, entity_id, label, icon, show_name, display, period, presets, links, size, sort_order';
+const COLS = 'id, page, entity_id, label, icon, show_name, display, period, presets, links, size, sort_order, hidden';
 const parsePresets = (v: unknown): number[] | null => {
   if (typeof v !== 'string') return null;
   try {
@@ -45,7 +46,7 @@ const parseLinks = (v: unknown): BindingLinks | null => {
     return null;
   }
 };
-const row = (r: Record<string, unknown>): Binding => ({ ...(r as unknown as Binding), show_name: r.show_name !== 0, presets: parsePresets(r.presets), links: parseLinks(r.links) });
+const row = (r: Record<string, unknown>): Binding => ({ ...(r as unknown as Binding), show_name: r.show_name !== 0, hidden: r.hidden === 1, presets: parsePresets(r.presets), links: parseLinks(r.links) });
 /** Thermostat presets: 1-3 temperatures 5-35 in 0.5 steps (the same range the allowlist accepts), or null. */
 export function cleanPresets(input: unknown): number[] | null | undefined {
   if (input === null) return null;
@@ -90,7 +91,7 @@ export function addBinding(db: Db, page: string, entityId: string, display: 'cha
     const r = db
       .prepare('INSERT INTO ha_bindings (page, entity_id, sort_order, created_at, display) VALUES (?, ?, ?, ?, ?)')
       .run(page, entityId, next, new Date().toISOString(), display);
-    return { id: Number(r.lastInsertRowid), page, entity_id: entityId, label: null, icon: null, show_name: true, display, period: null, presets: null, links: null, size: null, sort_order: next };
+    return { id: Number(r.lastInsertRowid), page, entity_id: entityId, label: null, icon: null, show_name: true, display, period: null, presets: null, links: null, size: null, sort_order: next, hidden: false };
   } catch (e) {
     if (String((e as Error).message).includes('UNIQUE')) throw new Error('duplicate');
     throw e;
@@ -106,13 +107,13 @@ export function cleanLabel(input: unknown): string | null | undefined {
   return t.length <= 40 ? t : undefined;
 }
 
-export interface BindingPatch { label?: string | null; icon?: string | null; show_name?: boolean; display?: 'chart' | null; period?: string | null; presets?: number[] | null; links?: BindingLinks | null; size?: BindingSize | null }
+export interface BindingPatch { label?: string | null; icon?: string | null; show_name?: boolean; display?: 'chart' | null; period?: string | null; presets?: number[] | null; links?: BindingLinks | null; size?: BindingSize | null; hidden?: boolean; sort_order?: number }
 export function updateBinding(db: Db, id: number, patch: BindingPatch): Binding | null {
   const cur = getBinding(db, id);
   if (!cur) return null;
   const next = { ...cur, ...patch };
-  db.prepare('UPDATE ha_bindings SET label = ?, icon = ?, show_name = ?, display = ?, period = ?, presets = ?, links = ?, size = ? WHERE id = ?')
-    .run(next.label, next.icon, next.show_name ? 1 : 0, next.display, next.period, next.presets ? JSON.stringify(next.presets) : null, next.links ? JSON.stringify(next.links) : null, next.size, id);
+  db.prepare('UPDATE ha_bindings SET label = ?, icon = ?, show_name = ?, display = ?, period = ?, presets = ?, links = ?, size = ?, hidden = ?, sort_order = ? WHERE id = ?')
+    .run(next.label, next.icon, next.show_name ? 1 : 0, next.display, next.period, next.presets ? JSON.stringify(next.presets) : null, next.links ? JSON.stringify(next.links) : null, next.size, next.hidden ? 1 : 0, next.sort_order, id);
   return next;
 }
 
@@ -121,12 +122,17 @@ export function removeBinding(db: Db, id: number): boolean {
 }
 
 export function reorder(db: Db, page: string, ids: number[]): boolean {
-  const existing = new Set(listBindings(db, page).map((b) => b.id));
+  const all = listBindings(db, page);
+  // The wall only knows what it shows: hidden items may be left out, and then keep their place.
+  const expected = ids.length === all.length ? all : all.filter((b) => !b.hidden);
+  const existing = new Set(expected.map((b) => b.id));
   if (ids.length !== existing.size || !ids.every((i) => existing.has(i)) || new Set(ids).size !== ids.length) return false;
+  let next = 0;
+  const order = expected === all ? ids : all.map((b) => (b.hidden ? b.id : ids[next++]!));
   db.exec('BEGIN');
   try {
     const stmt = db.prepare('UPDATE ha_bindings SET sort_order = ? WHERE id = ?');
-    ids.forEach((id, i) => stmt.run(i, id));
+    order.forEach((id, i) => stmt.run(i, id));
     db.exec('COMMIT');
   } catch (e) {
     db.exec('ROLLBACK');

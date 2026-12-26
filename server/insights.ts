@@ -30,7 +30,7 @@ export interface StatTile {
 export function listTiles(db: Db): StatTile[] {
   return (db.prepare(`SELECT b.id, b.entity_id, b.label, b.show_name, b.period FROM ha_bindings b
                       JOIN device_groups g ON b.page = 'g' || g.id
-                      WHERE b.display = 'chart' ORDER BY g.id, b.sort_order, b.id`).all() as Array<Record<string, unknown>>)
+                      WHERE b.display = 'chart' AND b.hidden = 0 AND g.hidden = 0 ORDER BY g.id, b.sort_order, b.id`).all() as Array<Record<string, unknown>>)
     .map((r) => ({ ...(r as unknown as StatTile), show_name: r.show_name !== 0 }));
 }
 

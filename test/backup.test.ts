@@ -21,7 +21,7 @@ test('backup: admin only, refusals first, then a full round trip that keeps the 
     const ana = await j(await call('POST', '/api/admin/members', { name: 'Ana', role: 'child', age: 9, color: 'c2', avatar: '🦊' }));
     const chore = await j(await call('POST', '/api/admin/chores', { title: 'Patul', icon: '🛏️', points: 3, part_of_day: 'anytime', assign_mode: 'single', assignees: [ana.id] }));
     assert.equal((await call('POST', `/api/family/chores/${chore.id}/complete`, { member_id: ana.id })).status, 200);
-    assert.equal((await call('POST', '/api/admin/bindings', { entity_id: 'light.living' })).status, 201);
+    const binding = await j(await call('POST', '/api/admin/bindings', { entity_id: 'light.living' }));
     const src = await j(await call('GET', '/api/admin/plans/sources'));
     const hub = src.dashboards.find((d: any) => d.title === 'GoogleHub');
     const plan = await j(await call('POST', '/api/admin/plans/import', { dashboard: hub.url_path, card: 0, name: 'Parter' }));
@@ -81,6 +81,9 @@ test('backup: admin only, refusals first, then a full round trip that keeps the 
     assert.equal((await call('POST', '/api/admin/restore', backup)).status, 200);
 
     // ---- change everything, then restore
+    const mcpNow = new Date().toISOString();
+    s.db.prepare('INSERT INTO mcp_device_bindings (binding_id, approved, climate_baseline, max_offset, updated_at) VALUES (?, 1, NULL, 3, ?)').run(binding.id, mcpNow);
+    s.db.prepare('INSERT INTO mcp_dashboard_proposals (id, credential_id, proposal_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)').run('00000000-0000-4000-8000-000000000001', 'cred', JSON.stringify({ changes: [] }), 'pending', mcpNow, new Date(Date.now() + 60_000).toISOString());
     await call('DELETE', `/api/admin/members/${ana.id}`);
     await call('DELETE', `/api/admin/plans/${plan.id}`);
     await call('PUT', '/api/settings', { language: 'ro', palette: 'light' });
@@ -99,6 +102,8 @@ test('backup: admin only, refusals first, then a full round trip that keeps the 
     assert.equal(dash.plans.length, 1);
     assert.deepEqual(new Uint8Array(await (await fetch(`${s.base}/api/plans/${dash.plans[0].id}/image`)).arrayBuffer()), new Uint8Array(image));
     assert.equal(getSecret(s.db, 'pin_hash'), 'hash-now', 'restore keeps the current PIN');
+    assert.equal((s.db.prepare('SELECT COUNT(*) AS n FROM mcp_device_bindings').get() as { n: number }).n, 0, 'restore clears per-binding MCP control approvals');
+    assert.equal((s.db.prepare('SELECT COUNT(*) AS n FROM mcp_dashboard_proposals').get() as { n: number }).n, 0, 'restore clears one-time dashboard approvals');
     // the ledger stays append-only after a restore
     assert.throws(() => s.db.prepare('DELETE FROM point_ledger').run(), /append-only/);
     // the state before the restore was saved next to the database (0600), at most 3 kept

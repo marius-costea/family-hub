@@ -15,6 +15,7 @@
   import AdventAdmin from './AdventAdmin.svelte';
   import Select from './Select.svelte';
   import ScreensAdmin from './ScreensAdmin.svelte';
+  import McpAdmin from './McpAdmin.svelte';
   import { ZONES2, zoneCity } from '../lib/zones';
 
   let { onclose }: { onclose: () => void } = $props();
@@ -26,7 +27,7 @@
   let error = $state('');
   let busy = $state(false);
   let entities = $state<Array<{ entity_id: string; name: string }>>([]);
-  let tab = $state<'general' | 'devices' | 'family' | 'agenda' | 'insights' | 'home' | 'advent'>('general');
+  let tab = $state<'general' | 'devices' | 'family' | 'agenda' | 'insights' | 'home' | 'advent' | 'mcp'>('general');
   // A module turned off while its tab is open: back to General.
   $effect(() => {
     if (tab === 'advent' && !moduleOn('advent')) tab = 'general';
@@ -167,6 +168,7 @@
         <option value="devices">{t('admin.tabDevices')}</option>
         <option value="home">{t('admin.tabHome')}</option>
         {#if moduleOn('advent')}<option value="advent">{t('admin.tabAdvent')}</option>{/if}
+        <option value="mcp">{t('admin.tabMcp')}</option>
       </select>
     </label>
     <div class="tabs" role="tablist">
@@ -178,6 +180,7 @@
       <button type="button" role="tab" aria-selected={tab === 'devices'} class:on={tab === 'devices'} onclick={() => (tab = 'devices')}>{t('admin.tabDevices')}</button>
       <button type="button" role="tab" aria-selected={tab === 'home'} class:on={tab === 'home'} onclick={() => (tab = 'home')}>{t('admin.tabHome')}</button>
       {#if moduleOn('advent')}<button type="button" role="tab" aria-selected={tab === 'advent'} class:on={tab === 'advent'} onclick={() => (tab = 'advent')}>{t('admin.tabAdvent')}</button>{/if}
+      <button type="button" role="tab" aria-selected={tab === 'mcp'} class:on={tab === 'mcp'} onclick={() => (tab = 'mcp')}>{t('admin.tabMcp')}</button>
     </div>
     </div>
     <p class="status">{t('status.ha')}: <strong class:okc={app.haConnected}>{t(`status.${!app.haConfigured ? 'notConfigured' : app.haConnected ? 'connected' : 'disconnected'}`)}</strong></p>
@@ -195,6 +198,8 @@
     {:else if tab === 'devices'}
       <!-- Device widgets and their items are made on the screen (edit mode); here only the floor plan import. -->
       <PlansAdmin />
+    {:else if tab === 'mcp'}
+      <McpAdmin />
     {:else}
     <!-- General: one row per setting, label left, control right; dropdowns for long lists,
          switches for on/off. Widgets are chosen on the screen (pencil -> arrange -> "+"), not here. -->

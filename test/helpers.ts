@@ -40,9 +40,9 @@ export function waitFor(cond: () => boolean, ms = 3000): Promise<void> {
   });
 }
 
-export async function startStack(opts: { weatherFeatures?: number; notesList?: boolean; quotes?: boolean; withHa?: boolean; now?: () => Date; onFamilyChange?: () => void; frame?: PhotoFrame | null } = {}) {
+export async function startStack(opts: { weatherFeatures?: number; notesList?: boolean; climate?: boolean; quotes?: boolean; withHa?: boolean; now?: () => Date; onFamilyChange?: () => void; frame?: PhotoFrame | null } = {}) {
   const token = randomToken();
-  const fake = await startFakeHa({ token, weatherFeatures: opts.weatherFeatures, notesList: opts.notesList });
+  const fake = await startFakeHa({ token, weatherFeatures: opts.weatherFeatures, notesList: opts.notesList, climate: opts.climate });
   const db = openDb(':memory:');
   migrate(db);
   // The thought-of-the-day fill (60 add_item calls) runs in the background; only tests that ask for it get it.
@@ -59,6 +59,7 @@ export async function startStack(opts: { weatherFeatures?: number; notesList?: b
     ingressPeer: '127.0.0.1', // tests connect from loopback, so loopback plays the Supervisor
     allowedHosts: [],
     ha: { mode: 'standalone', wsUrl: `ws://127.0.0.1:${fake.port}/api/websocket`, restUrl: `http://127.0.0.1:${fake.port}`, token },
+    mcp: { enabled: false, dashboardAllowedDomains: ['light', 'switch', 'climate', 'vacuum', 'media_player'], deviceControlAllowedDomains: [] },
   };
   const ha =
     opts.withHa === false

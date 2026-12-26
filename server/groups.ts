@@ -3,19 +3,21 @@
 // SECURITY: names are text only (control characters stripped, capped); the style is an enum. Admin only (http.ts).
 // COMPLIANCE: a widget name is a short title typed by the family (e.g. "Kitchen").
 import type { Db } from './db.ts';
-import { cleanLabel } from './bindings.ts';
+import { cleanLabel, listBindings, type Binding } from './bindings.ts';
 
 export interface DeviceGroup {
   id: number;
   name: string | null;
   style: 'tiles' | 'icons';
+  sort_order: number;
+  hidden: boolean;
 }
 export const MAX_GROUPS = 12;
 export const STYLES = ['tiles', 'icons'] as const;
 export const groupPage = (id: number): string => `g${id}`;
 
 export function listGroups(db: Db): DeviceGroup[] {
-  return db.prepare('SELECT id, name, style FROM device_groups ORDER BY id').all() as unknown as DeviceGroup[];
+  return db.prepare('SELECT id, name, style, sort_order, hidden FROM device_groups ORDER BY sort_order, id').all().map((r) => { const row = r as Record<string, unknown>; return { ...row, hidden: row.hidden === 1 } as unknown as DeviceGroup; });
 }
 
 export const getGroup = (db: Db, id: number): DeviceGroup | undefined => listGroups(db).find((g) => g.id === id);
@@ -39,7 +41,8 @@ export function validateGroup(input: unknown): { ok: true; value: { name?: strin
 }
 
 export function createGroup(db: Db, v: { name?: string | null; style?: DeviceGroup['style'] }): DeviceGroup {
-  const r = db.prepare('INSERT INTO device_groups (name, style, created_at) VALUES (?, ?, ?)').run(v.name ?? null, v.style ?? 'tiles', new Date().toISOString());
+  const order = (db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM device_groups').get() as { n: number }).n;
+  const r = db.prepare('INSERT INTO device_groups (name, style, created_at, sort_order, hidden) VALUES (?, ?, ?, ?, 0)').run(v.name ?? null, v.style ?? 'tiles', new Date().toISOString(), order);
   return getGroup(db, Number(r.lastInsertRowid))!;
 }
 
@@ -67,5 +70,12 @@ export function deleteGroup(db: Db, id: number): boolean {
 
 /** The widget new items go to when none is named: the first one, created if there is none yet. */
 export function defaultGroup(db: Db): DeviceGroup {
-  return listGroups(db)[0] ?? createGroup(db, {});
+  const groups = listGroups(db);
+  return groups.find((g) => !g.hidden) ?? groups[0] ?? createGroup(db, {});
+}
+
+/** What the wall actually shows: neither the item nor its widget is hidden. */
+export function wallBindings(db: Db): Binding[] {
+  const pages = new Set(listGroups(db).filter((g) => !g.hidden).map((g) => groupPage(g.id)));
+  return listBindings(db).filter((b) => !b.hidden && (b.page === 'main' || pages.has(b.page)));
 }

@@ -420,6 +420,88 @@ export const MIGRATIONS: Migration[] = [
       last_seen_at TEXT NOT NULL
     ) STRICT;`,
   },
+  {
+    // MCP credentials are independent of admin PINs, screen pairing and Home Assistant tokens.
+    // COMPLIANCE: only a SHA-256 hash of a high-entropy bearer token is stored; never include this
+    // table in backups. Restore explicitly revokes every credential.
+    id: 22,
+    name: 'mcp_credentials',
+    sql: `CREATE TABLE mcp_credentials (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 48),
+      token_hash TEXT NOT NULL UNIQUE,
+      scopes_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT,
+      revoked_at TEXT,
+      last_used_at TEXT
+    ) STRICT;
+    CREATE INDEX mcp_credentials_active ON mcp_credentials (revoked_at, expires_at);`,
+  },
+  {
+    // Minimal operational audit only: never store household content, entity IDs, or tool arguments.
+    id: 23,
+    name: 'mcp_audit',
+    sql: `CREATE TABLE mcp_audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      credential_id TEXT NOT NULL,
+      tool_name TEXT NOT NULL CHECK (length(tool_name) BETWEEN 1 AND 64),
+      scope TEXT NOT NULL CHECK (scope IN ('agenda:read', 'agenda:write', 'lists:read', 'lists:write', 'dashboard:read', 'dashboard:write', 'home:read', 'devices:read', 'devices:control')),
+      occurred_at TEXT NOT NULL,
+      outcome TEXT NOT NULL CHECK (outcome IN ('success', 'error'))
+    ) STRICT;
+    CREATE INDEX mcp_audit_occurred ON mcp_audit (occurred_at);`,
+  },
+  {
+    // Per-binding MCP device control approvals. The family administrator must opt in per binding.
+    id: 24,
+    name: 'mcp_device_bindings',
+    sql: `CREATE TABLE mcp_device_bindings (
+      binding_id INTEGER PRIMARY KEY REFERENCES ha_bindings(id) ON DELETE CASCADE,
+      approved INTEGER NOT NULL DEFAULT 0 CHECK (approved IN (0, 1)),
+      climate_baseline REAL,
+      max_offset REAL NOT NULL DEFAULT 3 CHECK (max_offset >= 0 AND max_offset <= 4),
+      updated_at TEXT NOT NULL
+    ) STRICT;`,
+  },
+  {
+    // Dashboard proposals are opaque to MCP until approved in the Family Hub admin UI.
+    id: 25,
+    name: 'mcp_dashboard_proposals',
+    sql: `CREATE TABLE mcp_dashboard_proposals (
+      id TEXT PRIMARY KEY,
+      credential_id TEXT NOT NULL,
+      proposal_json TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'applied', 'expired')),
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      approved_at TEXT,
+      applied_at TEXT
+    ) STRICT;
+    CREATE INDEX mcp_dashboard_proposals_status ON mcp_dashboard_proposals (status, expires_at);`,
+  },
+  {
+    // Dashboard group ordering and visibility are presentation-only; entity membership is unchanged.
+    id: 26,
+    name: 'dashboard_group_layout',
+    sql: `ALTER TABLE device_groups ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE device_groups ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1));`,
+  },
+  {
+    // Existing widget visibility flag. Hidden bindings remain approved/bound but are not rendered on the wall.
+    id: 27,
+    name: 'dashboard_binding_visibility',
+    sql: `ALTER TABLE ha_bindings ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1));`,
+  },
+  {
+    // Explicit, per-binding MCP safety classification. Existing control grants are revoked:
+    // every device must be classified and approved again after this security change.
+    id: 28,
+    name: 'mcp_device_safety_classification',
+    sql: `ALTER TABLE mcp_device_bindings ADD COLUMN safety_class TEXT NOT NULL DEFAULT 'unclassified'
+      CHECK (safety_class IN ('unclassified', 'lighting', 'verified_safe_switch', 'climate', 'vacuum', 'media_player', 'safety_critical'));
+      UPDATE mcp_device_bindings SET approved = 0, safety_class = 'unclassified';`,
+  },
 ];
 
 /** `upTo` exists for tests of a data-copying migration (start from an older schema). */

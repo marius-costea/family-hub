@@ -37,6 +37,8 @@ export interface Config {
   tls?: { port: number; certFile: string; keyFile: string } | null;
   /** restUrl: HA REST base (read-only calendar listing needs it: the WS API has no list with uids). */
   ha: { mode: 'supervisor' | 'standalone' | 'none'; wsUrl: string; restUrl: string; token: string };
+  /** MCP is opt-in; domain allowlists only affect purpose-built read tools. */
+  mcp: { enabled: boolean; dashboardAllowedDomains: string[]; deviceControlAllowedDomains: string[] };
   /**
    * MQTT broker. 'supervisor': ask the Supervisor services API (add-on with `services: mqtt:want`).
    * 'env': MQTT_URL (+ MQTT_USERNAME / MQTT_PASSWORD). 'none': MQTT discovery disabled.
@@ -56,6 +58,14 @@ export function parseMqttUrl(raw: string): { host: string; port: number; tls: bo
 }
 
 const LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error'];
+const MCP_ELIGIBLE_DOMAINS = ['light', 'switch', 'climate', 'vacuum', 'media_player'] as const;
+function parseMcpDomains(envValue: string | undefined, optionValue: unknown, fallback: readonly string[]): string[] {
+  const raw: unknown[] = envValue !== undefined ? envValue.split(',')
+    : Array.isArray(optionValue) ? optionValue
+    : typeof optionValue === 'string' ? optionValue.split(',') : [...fallback];
+  const allowed = new Set<string>(MCP_ELIGIBLE_DOMAINS);
+  return [...new Set(raw.map((v) => typeof v === 'string' ? v.trim().toLowerCase() : '').filter((v) => allowed.has(v)))];
+}
 
 function readOptions(path: string): Record<string, unknown> {
   if (!existsSync(path)) return {};
@@ -160,6 +170,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pinLock: parsePinLock(env, options),
     tls: parseTls(env, options),
     ha,
+    mcp: {
+      enabled: env.MCP_ENABLED === 'true' || options.mcp_enabled === true,
+      dashboardAllowedDomains: parseMcpDomains(env.MCP_DASHBOARD_ALLOWED_DOMAINS, options.mcp_dashboard_allowed_domains, MCP_ELIGIBLE_DOMAINS),
+      deviceControlAllowedDomains: parseMcpDomains(env.MCP_DEVICE_CONTROL_ALLOWED_DOMAINS, options.mcp_device_control_allowed_domains, []),
+    },
     mqtt,
   };
 }
@@ -176,6 +191,7 @@ export function describeConfig(c: Config): Record<string, unknown> {
     trustedProxies: c.trustedProxies ?? [],
     https: !!c.tls,
     mqttMode: c.mqtt.mode,
+    mcpEnabled: c.mcp.enabled,
     logLevel: c.logLevel,
   };
 }
