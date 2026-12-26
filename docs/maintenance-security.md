@@ -17,10 +17,14 @@ do not adopt alpha, beta, or release-candidate versions in production workflows.
 
 - Commit `package-lock.json` at the repository root and under `web/`. Use `npm ci` in CI and container builds; change a
   manifest and its lockfile together in a reviewed pull request.
-- Dependabot checks npm dependencies, GitHub Actions, and Docker image references weekly. Review and merge safe updates
-  after the relevant checks pass; investigate security advisories promptly and prioritize critical or high severity fixes.
+- Dependabot checks npm dependencies, GitHub Actions, and Docker image references weekly with a 7-day release cooldown
+  for routine updates (security advisories remain immediate). Review and merge safe updates after the relevant checks
+  pass; investigate security advisories promptly and prioritize critical or high severity fixes.
 - CI runs `npm audit` for both dependency trees. Fix reported vulnerabilities or document a time-limited, reviewed
   exception with the affected package and mitigation.
+- The `Security` workflow (`.github/workflows/security.yml`) runs on pull requests, pushes to `main`, and weekly on
+  Monday: CodeQL static analysis for JavaScript/TypeScript, `dependency-review-action` on pull requests, `gitleaks`
+  secret scanning, `zizmor` workflow auditing, and a Trivy container scan for fixable HIGH/CRITICAL vulnerabilities.
 - Use the newest stable release supported by the complete toolchain. TypeScript stays on the latest TypeScript 6 release
   for now: the current Svelte checker calls TypeScript 7 integration experimental and does not check `.svelte` files
   without an extra content-mapper package. Revisit this when the Svelte integration is stable.
