@@ -14,11 +14,11 @@
   import { longpress } from '../lib/longpress';
   import { SHEET_KINDS } from '../lib/devicesheet.svelte';
   import { hasHistory, holdFor, openHistory } from '../lib/moreinfo.svelte';
-  import { mdiFullscreen } from '@mdi/js';
+  import { mdiFullscreen, mdiViewGridOutline } from '@mdi/js';
 
   // full = shown inside PlanFull (whole screen): no title row, no expand button, no edit mode.
-  let { plan, onmore, onitem, full = false, onexpand }: {
-    plan: Plan; onmore: (entityId: string) => void; onitem: (plan: Plan, item: PlanItem | null) => void; full?: boolean; onexpand?: () => void;
+  let { plan, onmore, onitem, full = false, onexpand, onflip }: {
+    plan: Plan; onmore: (entityId: string) => void; onitem: (plan: Plan, item: PlanItem | null) => void; full?: boolean; onexpand?: () => void; onflip?: () => void;
   } = $props();
 
   let ar = $state(4 / 3);
@@ -124,6 +124,12 @@
 
 <!-- Each plan is its own block on the free grid (moved/resized by the grid handles, not here). -->
 <figure class="cell" class:editing={app.editing && !full} class:full class:titled={!full && (pt.show || titleEditable())}>
+  {#if !full && onflip && !app.editing}
+    <button type="button" class="expand flip" class:beside={!!onexpand} onclick={onflip}
+      aria-label={t('plans.showRooms', { name: pt.name ?? plan.name })} title={t('plans.showRooms', { name: pt.name ?? plan.name })}>
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d={mdiViewGridOutline} fill="currentColor" /></svg>
+    </button>
+  {/if}
   {#if !full && onexpand && !app.editing}
     <!-- One level on the whole screen (devices still work there). -->
     <button type="button" class="expand" onclick={onexpand} aria-label={t('plans.fullscreen', { name: pt.name ?? plan.name })} title={t('plans.fullscreen', { name: pt.name ?? plan.name })}>
@@ -131,7 +137,7 @@
     </button>
   {/if}
   {#if !full && (pt.show || titleEditable())}
-    <figcaption>
+    <figcaption class:has-one={!app.editing && (!!onflip !== !!onexpand)} class:has-two={!app.editing && !!onflip && !!onexpand}>
       <span class="block-title" class:name-off={!pt.show}>{pt.name ?? plan.name}</span>
       {#if titleEditable()}<TitleButton id={`plan:${plan.id}`} />{/if}
     </figcaption>
@@ -223,6 +229,9 @@
     color: var(--ink);
     box-shadow: var(--shadow-sm);
   }
+  .expand.flip.beside {
+    right: calc(var(--tap) + 0.6rem);
+  }
   .cell {
     position: relative;
     height: 100%;
@@ -243,6 +252,12 @@
     display: flex;
     align-items: center;
     gap: 0.6rem;
+  }
+  figcaption.has-one {
+    padding-right: calc(var(--tap) + 0.6rem);
+  }
+  figcaption.has-two {
+    padding-right: calc(2 * var(--tap) + 1rem);
   }
   .box {
     min-height: 0;

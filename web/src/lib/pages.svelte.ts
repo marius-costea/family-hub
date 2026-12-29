@@ -5,7 +5,7 @@
 // SECURITY: a UI shortcut; saving needs the admin session and the server validates names, ids and icons (settings.ts).
 import {
   mdiBedOutline, mdiBookOpenVariant, mdiCalendarMonthOutline, mdiCameraOutline, mdiCarOutline, mdiCartOutline, mdiChartLine,
-  mdiFlowerOutline, mdiGamepadVariantOutline, mdiGiftOutline, mdiHeartOutline, mdiHomeOutline, mdiLightbulb, mdiMusicNote, mdiNoteTextOutline,
+  mdiFlowerOutline, mdiGamepadVariantOutline, mdiGiftOutline, mdiHeartOutline, mdiHomeFloor0, mdiHomeFloor1, mdiHomeOutline, mdiLightbulb, mdiMusicNote, mdiNoteTextOutline,
   mdiPaw, mdiPineTree, mdiSchoolOutline, mdiSilverware, mdiSofaOutline, mdiSoccer, mdiStarOutline, mdiTelevisionClassic,
   mdiThermometer, mdiWashingMachine, mdiWeatherPartlyCloudy, mdiWrench,
 } from '@mdi/js';
@@ -19,6 +19,7 @@ import { WIDGETS, type WidgetDef } from '../widgets/registry';
 /** Icons a page can have (monochrome, like the rest of the wall). Keys are stored; unknown keys fall back. */
 export const PAGE_ICONS: Record<string, string> = {
   star: mdiStarOutline, calendar: mdiCalendarMonthOutline, note: mdiNoteTextOutline, home: mdiHomeOutline,
+  'home-floor-0': mdiHomeFloor0, 'home-floor-1': mdiHomeFloor1,
   lightbulb: mdiLightbulb, cart: mdiCartOutline, heart: mdiHeartOutline, sofa: mdiSofaOutline, bed: mdiBedOutline,
   silverware: mdiSilverware, washer: mdiWashingMachine, flower: mdiFlowerOutline, tree: mdiPineTree, car: mdiCarOutline,
   school: mdiSchoolOutline, book: mdiBookOpenVariant, game: mdiGamepadVariantOutline, soccer: mdiSoccer, music: mdiMusicNote,

@@ -48,6 +48,7 @@
   import { ins } from './lib/insights.svelte';
   import { api } from './lib/api';
   import { ordered, sortable } from './lib/sortable';
+  import { flipPlan, planSide, resetPlanFlips } from './lib/planflip.svelte';
   import { swipe } from './lib/swipe';
   import { t, tn } from './lib/i18n.svelte';
   import { tick } from 'svelte';
@@ -197,6 +198,25 @@
       if (seq === motionSeq) pageMotion = '';
     }, 240);
   }
+  function verticalPlanFlip(dir: -1 | 1, target: Element): boolean {
+    if (app.editing || app.arranging || adminOpen || dimId !== null || parent !== null || evt !== undefined || cd !== undefined || editPin || devSheet.id !== null || nvrOpen || framing || morning) {
+      return false;
+    }
+    const blockAttr = target.closest('[data-block^="plan:"]')?.getAttribute('data-block');
+    const pid = blockAttr ? Number(blockAttr.slice(5)) : soloPlanId;
+    if (pid === null || (!wide && pageIds.length > 1)) return false;
+    const plan = dash.plans.find((p) => p.id === pid);
+    if (!plan || !plan.items.some((i) => i.tap !== 'none')) return false;
+    const next = planSide(pid) === 'plan' ? 'rooms' : 'plan';
+    if (!flipPlan(pid, next, dir)) return false;
+    swallowUntil = Date.now() + 250;
+    if (!wide) window.scrollTo(0, 0);
+    return true;
+  }
+  function handleVertical(dir: -1 | 1, target: Element): boolean {
+    if (verticalPlanFlip(dir, target)) return true;
+    return verticalNavEnabled ? scrollPage(dir) : false;
+  }
   function scrollPage(dir: -1 | 1): boolean {
     const now = Date.now();
     if (wide || app.arranging || now - verticalSwitchAt < 450) return false;
@@ -330,6 +350,17 @@
   // An empty page (a new one) shows a hint block in the page area; it has no handles and is never stored.
   const EMPTY = 'page.empty';
   const pageIds = $derived(blocksOf(current.id));
+  const hasPlanOnPage = $derived(pageIds.some((id) => id.startsWith('plan:')));
+  const soloPlanId = $derived(pageIds.length === 1 && pageIds[0]!.startsWith('plan:') ? Number(pageIds[0]!.slice(5)) : null);
+  let lastPageId = '';
+  let wasEditing = false;
+  $effect(() => {
+    const id = current.id;
+    const ed = app.editing;
+    if ((lastPageId && lastPageId !== id) || (!wasEditing && ed)) resetPlanFlips();
+    lastPageId = id;
+    wasEditing = ed;
+  });
   const stored = $derived(arrange(app.settings.layout, current.id, pageIds.length ? pageIds : [EMPTY], pageGlobals));
   // A global block with nothing to show (no alerts, no thought today) gives its room to the other
   // global blocks while it is empty, like a hidden one; only on screen, never stored. While arranging it stays, so it
@@ -569,7 +600,7 @@
 {:else if app.ready}
   <main class="stage" class:full={fsOn} class:mobile-next={pageMotion === 'next'} class:mobile-previous={pageMotion === 'previous'}
     class:mobile-swipe-next={pageMotion === 'swipe-next'} class:mobile-swipe-previous={pageMotion === 'swipe-previous'}
-    use:swipe={{ enabled: !app.arranging && pages.length > 1, onswipe: swipePage, onvertical: verticalNavEnabled ? scrollPage : undefined }} use:longpress={pageHold}>
+    use:swipe={{ enabled: !app.arranging && (pages.length > 1 || hasPlanOnPage), onswipe: swipePage, onvertical: hasPlanOnPage || verticalNavEnabled ? handleVertical : undefined }} use:longpress={pageHold}>
     <!-- One level-1 heading per screen: the page name (visually hidden; the tabs show it). -->
     <h1 class="sr-only">{current.title}</h1>
     {#if fsOn}
