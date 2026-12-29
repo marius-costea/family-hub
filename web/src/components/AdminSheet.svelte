@@ -157,6 +157,11 @@
     }
   }
 
+  function reloadScreen(): void {
+    endKioskSession();
+    window.location.reload();
+  }
+
   async function logout(): Promise<void> {
     try {
       await api('/admin/logout', { method: 'POST', body: {} });
@@ -355,6 +360,10 @@
       <div class="srow">
         <span class="lbl">{t('morning.setting')}<small class="help">{t('morning.settingHint')}</small></span>
         {@render sw(app.settings.good_morning, t('morning.setting'), (v) => save({ good_morning: v }))}
+      </div>
+      <div class="srow">
+        <span class="lbl">{t('admin.reload')}<small class="help">{t('admin.reloadHint')}</small></span>
+        <button type="button" class="fh-btn" onclick={reloadScreen}>{t('admin.reloadAction')}</button>
       </div>
         </div>
         <p class="hint help">{t('widgets.whereHint')}</p>

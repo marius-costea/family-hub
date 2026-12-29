@@ -22,3 +22,16 @@ test('admin sections use a dropdown on mobile and tabs on desktop', async ({ pag
   await expect(dialog.getByRole('tab', { name: 'Casă' })).toHaveAttribute('aria-selected', 'true');
   await closeSheet(page);
 });
+
+test('screen settings reload button reloads the dashboard', async ({ page }, info) => {
+  test.skip(isKiosk(info), 'Ingress opens Settings without a PIN');
+  await page.goto('./');
+  await page.locator('.tools button').first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('details summary', { hasText: 'Pe ecran' }).click();
+  const reloaded = page.waitForNavigation({ waitUntil: 'domcontentloaded' });
+  await dialog.getByRole('button', { name: 'Reîncarcă' }).click();
+  await reloaded;
+  await expect(page.locator('main.stage')).toBeVisible();
+});
