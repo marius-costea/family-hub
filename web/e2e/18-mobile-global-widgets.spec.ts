@@ -20,7 +20,7 @@ test('mobile keeps persistent widgets on the first tab only', async ({ page, req
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('./');
     const tabs = page.locator('nav.pages .tabbtn');
-    expect(await tabs.count()).toBeGreaterThan(1);
+    await expect.poll(() => tabs.count()).toBeGreaterThan(1); // the tabs appear after the settings load
 
     await tabs.nth(0).click();
     await expect(page.locator('[data-block="clock"]')).toHaveCount(1);

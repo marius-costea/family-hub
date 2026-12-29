@@ -606,6 +606,7 @@
   "plans.cancel": "Cancel",
   "frame.band": "Photo frame",
   "frame.back": "Back to the dashboard",
+  "frame.prev": "Previous photo",
   "frame.next": "Next photo",
   "frame.yearsAgo": "{n} years ago",
   "frame.yearAgo": "A year ago",

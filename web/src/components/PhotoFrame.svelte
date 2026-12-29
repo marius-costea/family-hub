@@ -1,9 +1,9 @@
 <script lang="ts">
   // Ambient mode: photos (rendered by the server), clock, date, alerts marked "show on frame" and what the
-  // family chose to see beside the clock (`frame_items`). A touch shows a band for 3 s (back to the dashboard / next photo);
-  // a second touch outside it closes the frame.
+  // family chose to see beside the clock (`frame_items`). A touch shows a band for 3 s (back to the dashboard / previous / next photo);
+  // a second touch outside it closes the frame. Swiping left / right steps to the next / previous photo.
   // Burn-in: the overlay shifts a few pixels every minute. Night window: dimmed.
-  // COMPLIANCE: photos arrive as opaque ids (no file names); nothing is stored in the browser.
+  // COMPLIANCE: photos arrive as opaque ids (no file names); nothing is stored in the browser (history lives only in memory while open).
   import { onDestroy, onMount } from 'svelte';
   import { api } from '../lib/api';
   import { dash, displayName } from '../lib/dashboard.svelte';
@@ -15,29 +15,109 @@
   import { ins } from '../lib/insights.svelte';
   import { inNight } from '../lib/night';
   import { app, moduleOn } from '../lib/store.svelte';
+  import { swipe } from '../lib/swipe';
 
   let { onclose }: { onclose: () => void } = $props();
   type Slide = { id: string; layout: string; years_ago?: number };
+  type Shown = { url: string; yearsAgo: number | null };
+  // Stay under the server's 12-slide cache so stepping back hits live rendered slides.
+  const HISTORY_MAX = 8;
+
   let yearsAgo = $state<number | null>(null);
   let band = $state(false);
   let bandTimer: ReturnType<typeof setTimeout> | null = null;
+  let swallowUntil = 0;
+  let history: Shown[] = [];
+  let historyIndex = $state(-1);
+  const canPrev = $derived(historyIndex > 0);
+  let seq = 0;
+
   function showBand(): void {
     band = true;
     if (bandTimer) clearTimeout(bandTimer);
     bandTimer = setTimeout(() => (band = false), 3000);
   }
-  function down(e: PointerEvent): void {
-    e.preventDefault();
-    e.stopPropagation();
+  function tap(e: MouseEvent): void {
+    if (Date.now() < swallowUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if ((e.target as Element).closest('.band')) return;
+    e.stopPropagation();
     if (band) onclose();
     else showBand();
   }
-  function nextPhoto(): void {
+  function onSwipe(dir: -1 | 1): void {
+    swallowUntil = Date.now() + 250;
+    if (band) showBand();
+    if (dir === 1) void nextPhoto();
+    else void prevPhoto();
+  }
+  function schedule(): void {
+    if (timer) clearTimeout(timer);
+    if (alive) timer = setTimeout(() => void nextPhoto(), Math.max(10, app.settings.frame_interval_s) * 1000);
+  }
+  function preload(url: string): Promise<boolean> {
+    return new Promise((done) => {
+      const im = new Image();
+      im.onload = () => done(true);
+      im.onerror = () => done(false);
+      im.src = url; // preload, then swap layers so the change is a crossfade
+    });
+  }
+  function display(slide: Shown): void {
+    const back = 1 - front;
+    layers[back] = slide.url;
+    front = back;
+    yearsAgo = slide.yearsAgo;
+  }
+  function nextPhoto(): Promise<void> {
     if (timer) clearTimeout(timer);
     timer = null;
+    if (historyIndex < history.length - 1) {
+      const targetIndex = historyIndex + 1;
+      const slide = history[targetIndex]!;
+      const mine = ++seq;
+      return preload(slide.url).then((ok) => {
+        if (!alive || mine !== seq) return;
+        if (!ok) {
+          // Gone from the server's cache: forget the slides ahead, or the same one would be retried forever.
+          history.length = targetIndex;
+          return advance();
+        }
+        historyIndex = targetIndex;
+        display(slide);
+        schedule();
+      });
+    }
+    return advance();
+  }
+  async function prevPhoto(): Promise<void> {
+    if (historyIndex <= 0) return;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    const targetIndex = historyIndex - 1;
+    const slide = history[targetIndex]!;
+    const mine = ++seq;
+    const ok = await preload(slide.url);
+    if (!alive || mine !== seq) return;
+    if (ok) {
+      historyIndex = targetIndex;
+      display(slide);
+    } else {
+      history.splice(0, historyIndex); // gone from the server's cache, and so is everything older
+      historyIndex = 0;
+    }
+    schedule();
+  }
+  function nextFromBand(): void {
     showBand();
-    void advance();
+    void nextPhoto();
+  }
+  function prevFromBand(): void {
+    showBand();
+    void prevPhoto();
   }
 
   let layers = $state<[string | null, string | null]>([null, null]);
@@ -46,24 +126,24 @@
   let alive = true;
 
   async function advance(): Promise<void> {
+    const mine = ++seq;
     try {
       const r = await api<{ slide: Slide | null }>('/frame/next');
-      if (r.slide && alive) {
-        const url = `./api/frame/image/${r.slide.id}`;
-        await new Promise<void>((done) => {
-          const im = new Image();
-          im.onload = im.onerror = () => done();
-          im.src = url; // preload, then swap layers so the change is a crossfade
-        });
-        const back = 1 - front;
-        layers[back] = url;
-        front = back;
-        yearsAgo = r.slide.years_ago ?? null;
+      if (r.slide && alive && mine === seq) {
+        const shown: Shown = { url: `./api/frame/image/${r.slide.id}`, yearsAgo: r.slide.years_ago ?? null };
+        const ok = await preload(shown.url);
+        if (!alive || mine !== seq) return;
+        if (ok) {
+          history.push(shown);
+          if (history.length > HISTORY_MAX) history.splice(0, history.length - HISTORY_MAX);
+          historyIndex = history.length - 1;
+          display(shown);
+        }
       }
     } catch {
       /* keep the current photo */
     }
-    if (alive) timer = setTimeout(advance, Math.max(10, app.settings.frame_interval_s) * 1000);
+    if (alive && mine === seq) schedule();
   }
   onMount(() => void advance());
   onDestroy(() => {
@@ -101,7 +181,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="frame" class:night onpointerdown={down} onkeydown={(e) => e.key === 'Escape' && onclose()} role="presentation">
+<div class="frame" class:night onpointerdown={(e) => e.stopPropagation()} onclick={tap} onkeydown={(e) => e.key === 'Escape' && onclose()} use:swipe={{ enabled: true, onswipe: onSwipe }} role="presentation">
   {#each layers as src, i}
     {#if src}<img {src} alt="" class:show={i === front} />{/if}
   {/each}
@@ -135,8 +215,9 @@
   {#if night}<div class="dim" aria-hidden="true"></div>{/if}
   {#if band}
     <div class="band" role="toolbar" aria-label={t('frame.band')}>
-      <button type="button" class="fh-btn primary" onpointerdown={(e) => e.stopPropagation()} onclick={onclose}>{t('frame.back')}</button>
-      <button type="button" class="fh-btn" onpointerdown={(e) => e.stopPropagation()} onclick={nextPhoto}>{t('frame.next')}</button>
+      <button type="button" class="fh-btn primary" onclick={onclose}>{t('frame.back')}</button>
+      <button type="button" class="fh-btn" disabled={!canPrev} onclick={prevFromBand}>{t('frame.prev')}</button>
+      <button type="button" class="fh-btn" onclick={nextFromBand}>{t('frame.next')}</button>
     </div>
   {/if}
   <p class="sr">{t('frame.touch')}</p>
@@ -166,6 +247,10 @@
     background: var(--on-hero);
     color: var(--hero);
   }
+  .band .fh-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
   .ago {
     position: absolute;
     top: 2.4rem;
@@ -186,6 +271,7 @@
     color: var(--on-hero);
     overflow: hidden;
     cursor: none;
+    touch-action: pan-y pinch-zoom;
   }
   img {
     position: absolute;
