@@ -67,6 +67,16 @@ test('kiosk: no PIN yet -> note; with a PIN, a wrong PIN is refused and the righ
   await page.reload();
   await page.locator('.tools button').first().click();
   await expect(page.getByText('Introdu PIN-ul de părinte')).toBeVisible();
+  const dialog = page.getByRole('dialog');
+  const dots = page.locator('.pad .dots span');
+  await expect(dots).toHaveCount(0);
+  await dialog.getByRole('button', { name: '1', exact: true }).click();
+  await dialog.getByRole('button', { name: '2', exact: true }).click();
+  await expect(dots).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Șterge' }).click();
+  await expect(dots).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Șterge' }).click();
+  await expect(dots).toHaveCount(0);
   await typePin(page, String((Number(pin) + 1) % 1000000).padStart(6, '0'));
   await expect(page.getByRole('alert')).toHaveText('PIN greșit.');
   await shot(page, info, '03-wrong-pin');

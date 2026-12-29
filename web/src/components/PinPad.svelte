@@ -43,8 +43,8 @@
 <div class="pad">
   <p class="title">{title}</p>
   <div class="dots" aria-hidden="true">
-    {#each Array.from({ length: MAX }) as _, i}
-      <span class:on={i < pin.length}></span>
+    {#each Array.from({ length: pin.length }) as _, i (i)}
+      <span class="on"></span>
     {/each}
   </div>
   <p class="error" role="alert">{locked ? t('pad.locked', { time: countdown }) : error}</p>
@@ -73,6 +73,8 @@
   }
   .dots {
     display: flex;
+    align-items: center;
+    justify-content: center;
     gap: 0.9rem;
     height: 1.4rem;
   }
