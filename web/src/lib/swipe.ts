@@ -1,13 +1,15 @@
-// Horizontal swipes change tabs; vertical swipes at the page boundary move between mobile sections.
-// Native scrolling stays in charge until the page reaches its top or bottom. Nested scroll areas keep their own gesture.
+// Horizontal swipes change tabs; an optional pull-to-refresh callback handles downward pulls at the top edge.
+// Native scrolling stays in charge vertically, and nested scroll areas keep their own gesture.
 import type { Action } from 'svelte/action';
 
 export interface SwipeOptions {
   enabled: boolean;
   /** -1 = previous page (finger moved right), 1 = next page (finger moved left). */
   onswipe: (dir: -1 | 1) => void;
-  /** -1 = previous section at the top, 1 = next section at the bottom (or flip a floor plan). */
+  /** Optional vertical boundary callback (e.g. flipping a floor plan). Return true when handled. */
   onvertical?: (dir: -1 | 1, target: Element) => boolean | void;
+  /** Optional pull-to-refresh handler when pulling down from the top of the page. */
+  onpullrefresh?: () => void;
 }
 
 const OWN_GESTURE = 'input, textarea, select, [role="slider"], [role="dialog"], [data-sort-handle], [data-noswipe], .gh, nav.pages';
@@ -31,6 +33,7 @@ type Start = {
   target: Element;
   vScroller: HTMLElement | null;
   edges: ScrollEdges | null;
+  atTop: boolean;
 };
 
 /** Something inside the swiped area that keeps the gesture for itself. A dialog *around* the area does not count:
@@ -89,7 +92,7 @@ export const swipe: Action<HTMLElement, SwipeOptions> = (node, initial) => {
     start = null;
     const el = target instanceof Element ? target : null;
     if (!opts.enabled || !el || ownGesture(el, node) || scrollsSideways(el, node)) return;
-    const nested = opts.onvertical ? findNestedVerticalScroller(el, node) : null;
+    const nested = opts.onvertical || opts.onpullrefresh ? findNestedVerticalScroller(el, node) : null;
     const allowEdges = !!opts.onvertical && (!nested || nested.hasAttribute('data-rooms-scroll'));
     start = {
       x,
@@ -102,6 +105,7 @@ export const swipe: Action<HTMLElement, SwipeOptions> = (node, initial) => {
       target: el,
       vScroller: nested,
       edges: allowEdges ? scrollerEdges(nested) : null,
+      atTop: !!opts.onpullrefresh && !nested && scrollTopNow() <= EDGE_EPS,
     };
   };
   const end = (x: number, y: number, fromCancel = false): void => {
@@ -123,9 +127,13 @@ export const swipe: Action<HTMLElement, SwipeOptions> = (node, initial) => {
     if (fromCancel) return;
     const edges = s.edges;
     const vDelta = edges ? Math.abs(scrollerEdges(s.vScroller).scrollTop - edges.scrollTop) : 0;
-    if (!edges || scrollDelta > EDGE_EPS || vDelta > EDGE_EPS || Math.abs(dy) < min || Math.abs(dy) < Math.abs(dx) * VERT_RATIO) return;
-    // At the bottom, an upward finger motion asks for the next page/flip; at the top, downward asks for the previous one/flip.
-    if ((dy < 0 && edges.bottom) || (dy > 0 && edges.top)) opts.onvertical?.(dy < 0 ? 1 : -1, s.target);
+    if (edges && scrollDelta <= EDGE_EPS && vDelta <= EDGE_EPS && Math.abs(dy) >= min && Math.abs(dy) >= Math.abs(dx) * VERT_RATIO) {
+      if ((dy < 0 && edges.bottom) || (dy > 0 && edges.top)) {
+        if (opts.onvertical?.(dy < 0 ? 1 : -1, s.target) === true) return;
+      }
+    }
+    if (!s.atTop || scrollDelta > EDGE_EPS) return;
+    if (dy >= min && dy >= Math.abs(dx) * VERT_RATIO) opts.onpullrefresh?.();
   };
 
   const touchstart = (e: TouchEvent): void => {

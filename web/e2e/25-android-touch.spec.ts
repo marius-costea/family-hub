@@ -92,16 +92,22 @@ test('S26 Ultra: the page scrolls from the floor plan and the device widget, and
   }
 });
 
-test('S26 Ultra: a finger swipe at the bottom or top of a page moves to the next or previous one', async ({ page }, info) => {
+test('S26 Ultra: vertical swipes at the bottom or top of a page do not switch pages', async ({ page }, info) => {
   test.skip(isKiosk(info), 'phone layout through Ingress');
   await page.goto('./');
   await expect(current(page)).toBeVisible();
   const first = (await current(page).getAttribute('aria-label'))!;
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await finger(page, 200, 600, 0, -250);
+  await page.waitForTimeout(300);
+  await expect(current(page)).toHaveAttribute('aria-label', first);
+
+  const tabs = page.locator('nav.pages button.tabbtn');
+  await tabs.nth(1).tap();
   await expect(current(page)).not.toHaveAttribute('aria-label', first);
-  await page.waitForTimeout(800); // the app ignores a second vertical switch right away
+  const second = (await current(page).getAttribute('aria-label'))!;
   await page.evaluate(() => window.scrollTo(0, 0));
   await finger(page, 200, 300, 0, 250);
-  await expect(current(page)).toHaveAttribute('aria-label', first);
+  await page.waitForTimeout(300);
+  await expect(current(page)).toHaveAttribute('aria-label', second);
 });

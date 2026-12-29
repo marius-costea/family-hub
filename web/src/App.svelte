@@ -174,9 +174,8 @@
   $effect(() => {
     if (devSheet.alert && devSheet.id) framing = false;
   });
-  // Horizontal swipe changes tabs at any point; vertical navigation waits for the page scroll boundary.
-  let pageMotion = $state<'' | 'next' | 'previous' | 'swipe-next' | 'swipe-previous'>('');
-  let verticalSwitchAt = 0;
+  // Horizontal swipe changes tabs at any point; vertical scroll stays native.
+  let pageMotion = $state<'' | 'swipe-next' | 'swipe-previous'>('');
   let motionSeq = 0;
   let motionTimer: ReturnType<typeof setTimeout> | undefined;
   function swipePage(dir: -1 | 1): void {
@@ -213,39 +212,10 @@
     if (!wide) window.scrollTo(0, 0);
     return true;
   }
-  function handleVertical(dir: -1 | 1, target: Element): boolean {
-    if (verticalPlanFlip(dir, target)) return true;
-    return verticalNavEnabled ? scrollPage(dir) : false;
-  }
-  function scrollPage(dir: -1 | 1): boolean {
-    const now = Date.now();
-    if (wide || app.arranging || now - verticalSwitchAt < 450) return false;
-    if (adminOpen || dimId !== null || parent !== null || evt !== undefined || cd !== undefined || editPin || devSheet.id !== null || nvrOpen || framing || morning) return false;
-    const index = pages.findIndex((w) => w.id === current.id);
-    const next = pages[index + dir];
-    // On the first phone page, pull-to-refresh is the only vertical action available at the top.
-    // Global overscroll containment disables Safari/HA's native refresh, so perform it here.
-    if (!next && dir === -1 && index === 0 && !app.editing) {
-      window.location.reload();
-      return true;
-    }
-    if (!next) return false;
-    verticalSwitchAt = now;
-    chosen = next.id;
-    const seq = ++motionSeq;
-    void finishVerticalTransition(dir, seq);
-    return true;
-  }
-  async function finishVerticalTransition(dir: -1 | 1, seq: number): Promise<void> {
-    await tick();
-    const root = document.scrollingElement ?? document.documentElement;
-    const max = Math.max(root.scrollHeight, document.body.scrollHeight) - window.innerHeight;
-    window.scrollTo(0, dir > 0 ? 0 : Math.max(0, max));
-    pageMotion = dir > 0 ? 'next' : 'previous';
-    clearTimeout(motionTimer);
-    motionTimer = setTimeout(() => {
-      if (seq === motionSeq) pageMotion = '';
-    }, 320);
+  // Global overscroll containment disables Safari/HA's native pull-to-refresh, so keep it on the first phone page.
+  function pullRefresh(): void {
+    if (!pullRefreshEnabled) return;
+    window.location.reload();
   }
   function addWidgetsHere(): void {
     withEdit(() => {
@@ -327,8 +297,9 @@
   // Phone = narrow, or a touch screen too short for the wall grid (a phone held sideways). Same as the CSS.
   const PHONE = '(max-width: 767px), (pointer: coarse) and (max-height: 500px)';
   let wide = $state(typeof window !== 'undefined' && !window.matchMedia(PHONE).matches);
-  const verticalNavEnabled = $derived(
-    !wide && !app.arranging && !adminOpen && dimId === null && parent === null && evt === undefined && cd === undefined &&
+  const pullRefreshEnabled = $derived(
+    !wide && !app.arranging && !app.editing && current.id === pages[0]?.id &&
+    !adminOpen && dimId === null && parent === null && evt === undefined && cd === undefined &&
     !editPin && devSheet.id === null && !nvrOpen && !framing && !morning,
   );
   $effect(() => {
@@ -598,9 +569,14 @@
 {#if app.unpaired}
   <Pairing />
 {:else if app.ready}
-  <main class="stage" class:full={fsOn} class:mobile-next={pageMotion === 'next'} class:mobile-previous={pageMotion === 'previous'}
+  <main class="stage" class:full={fsOn}
     class:mobile-swipe-next={pageMotion === 'swipe-next'} class:mobile-swipe-previous={pageMotion === 'swipe-previous'}
-    use:swipe={{ enabled: !app.arranging && (pages.length > 1 || hasPlanOnPage), onswipe: swipePage, onvertical: hasPlanOnPage || verticalNavEnabled ? handleVertical : undefined }} use:longpress={pageHold}>
+    use:swipe={{
+      enabled: !app.arranging && (pages.length > 1 || hasPlanOnPage),
+      onswipe: swipePage,
+      onvertical: hasPlanOnPage ? verticalPlanFlip : undefined,
+      onpullrefresh: pullRefreshEnabled ? pullRefresh : undefined,
+    }} use:longpress={pageHold}>
     <!-- One level-1 heading per screen: the page name (visually hidden; the tabs show it). -->
     <h1 class="sr-only">{current.title}</h1>
     {#if fsOn}
@@ -882,20 +858,6 @@
 
   /* Phones through Ingress (< 768 px): blocks one under the other (GridStage), bottom navigation. */
   @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
-    .stage.mobile-next :global(.blk:not([data-block='nav'], [data-block='tools'])) {
-      animation: section-next 260ms ease-out both;
-    }
-    .stage.mobile-previous :global(.blk:not([data-block='nav'], [data-block='tools'])) {
-      animation: section-previous 260ms ease-out both;
-    }
-    @keyframes section-next {
-      from { opacity: 0.55; transform: translateY(1.2rem); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    @keyframes section-previous {
-      from { opacity: 0.55; transform: translateY(-1.2rem); }
-      to { opacity: 1; transform: translateY(0); }
-    }
     .stage {
       touch-action: pan-y pinch-zoom;
     }
